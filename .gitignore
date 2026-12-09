@@ -8,3 +8,4 @@ test-results/
 .env
 .env.*
 # Keep committed smoke screenshots under test-artifacts/ and docs/screenshots/
+.playwright-mcp/

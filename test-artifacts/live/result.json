@@ -1,0 +1,16 @@
+{
+  "url": "https://aditano.github.io/spider-man-nyc/",
+  "moved": 2.4386674498894436,
+  "swung": {
+    "ok": true,
+    "swinging": true,
+    "state": "swinging",
+    "pos": [
+      31.260836128567412,
+      53.07253341563231,
+      40.12691686298931
+    ]
+  },
+  "fps": 22,
+  "consoleErrors": []
+}
