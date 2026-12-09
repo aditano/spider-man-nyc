@@ -228,6 +228,23 @@ kbd {
   border-color: #60a5fa;
 }
 
+#reticle.attached {
+  border-color: #ffb703;
+  transform: scale(1.35);
+  box-shadow: 0 0 14px rgba(255, 183, 3, 0.55);
+}
+
+#reticle.no-anchor {
+  border-color: #f87171;
+  transform: scale(1.1);
+  box-shadow: 0 0 10px rgba(248, 113, 113, 0.4);
+}
+
+#reticle.flash {
+  transform: scale(1.55);
+  border-color: #fff7ed;
+}
+
 #minimap {
   position: absolute;
   right: 1rem;
@@ -432,10 +449,13 @@ html.touch-device #quality-select {
   right: max(0.8rem, env(safe-area-inset-right));
   bottom: max(1rem, env(safe-area-inset-bottom));
   display: grid;
-  grid-template-columns: repeat(2, minmax(64px, 76px));
-  gap: 0.55rem;
+  grid-template-columns: repeat(2, minmax(68px, 84px));
+  gap: 0.65rem;
   pointer-events: auto;
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .touch-btn {
@@ -446,10 +466,11 @@ html.touch-device #quality-select {
   font-family: var(--font-display);
   letter-spacing: 0.06em;
   font-size: 0.95rem;
-  min-height: 52px;
+  min-height: 56px;
   border-radius: 14px;
   pointer-events: auto;
   touch-action: none;
+  -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -462,10 +483,12 @@ html.touch-device #quality-select {
 
 .touch-btn.swing {
   grid-column: 1 / -1;
-  min-height: 72px;
-  font-size: 1.35rem;
+  min-height: 88px;
+  font-size: 1.45rem;
   background: linear-gradient(180deg, rgba(255, 159, 28, 0.55), rgba(232, 93, 4, 0.65));
   color: #120a04;
+  /* Extra thumb target without stealing stick space */
+  margin-top: 0.15rem;
 }
 
 html.touch-device #controls-overlay {

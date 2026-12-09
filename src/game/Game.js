@@ -33,6 +33,7 @@ export class Game {
     this._lowFpsAccum = 0;
     this._autoQuality = this.isTouch;
     this._raf = 0;
+    this._missToastCooldown = 0;
 
     const cfg = QUALITY[this.quality];
     // Prefer WebGL2 when available (Safari 15+); Three falls back to WebGL1 automatically.
@@ -222,6 +223,14 @@ export class Game {
     this._toastTimer = 1.6;
   }
 
+  _haptic(ms = 12) {
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+      /* unsupported */
+    }
+  }
+
   _updateRotateHint() {
     const hint = this.els.rotateHint;
     if (!hint) return;
@@ -276,17 +285,40 @@ export class Game {
       this.timeOfDay = (this.timeOfDay + this.daySpeed * dt) % 1;
       const look = this.input.lookDelta();
       const cam = this.cameraRig.update(dt, look, true);
-      this.player.update(dt, this.input, cam.yaw);
+      this.player._aimOpts.generous = this.isTouch;
+      this.player.update(dt, this.input, cam.yaw, this.cameraRig.pitch, this.player._aimOpts);
       this.city.update(this.player.position, dt, this.timeOfDay);
       this.collectibles.update(dt, this.player, this.audio, (m) => this.toast(m));
 
       if (this.els.speedLines) {
         this.els.speedLines.style.opacity = String(clamp(cam.speedLines, 0, 0.85));
       }
+
+      const canSwing =
+        !!this.player.aimAnchor && (!this.player.grounded || this.input.jumpHeld());
       if (this.els.reticle) {
-        this.els.reticle.classList.toggle('can-swing', !!this.player.aimAnchor && !this.player.grounded);
+        this.els.reticle.classList.toggle('can-swing', canSwing && !this.player.web.active);
         this.els.reticle.classList.toggle('can-zip', !!this.player.zipAim);
+        this.els.reticle.classList.toggle('attached', !!this.player.web.active);
+        this.els.reticle.classList.toggle(
+          'no-anchor',
+          !!this.player.missedAnchor && !this.player.web.active,
+        );
       }
+
+      if (this.player.justAttached) {
+        this._haptic(18);
+        this.els.reticle?.classList.add('flash');
+        setTimeout(() => this.els.reticle?.classList.remove('flash'), 140);
+      }
+
+      if (this._missToastCooldown > 0) this._missToastCooldown -= dt;
+      if (this.player.missedAnchor && this._missToastCooldown <= 0) {
+        this.toast('No anchor — face a building');
+        this._missToastCooldown = 1.4;
+        this._haptic(8);
+      }
+
       if (this.els.style) this.els.style.textContent = String(this.player.style);
       if (this.els.bags) this.els.bags.textContent = `${this.player.bags} / 12`;
       if (this.els.combo) this.els.combo.textContent = `x${this.player.combo}`;
@@ -332,6 +364,7 @@ export class Game {
         swinging: this.player.web.active,
         webLength: this.player.web.length,
         grounded: this.player.grounded,
+        hasAimAnchor: !!this.player.aimAnchor,
         style: this.player.style,
         bags: this.player.bags,
         fps: this.fps,
@@ -381,7 +414,14 @@ export class Game {
       step: (n = 1) => {
         for (let i = 0; i < n; i++) {
           const dt = 1 / 60;
-          this.player.update(dt, this.input, this.cameraRig.yaw);
+          this.player._aimOpts.generous = this.isTouch;
+          this.player.update(
+            dt,
+            this.input,
+            this.cameraRig.yaw,
+            this.cameraRig.pitch,
+            this.player._aimOpts,
+          );
           this.city.update(this.player.position, dt, this.timeOfDay);
         }
       },

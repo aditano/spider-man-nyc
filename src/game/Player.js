@@ -38,6 +38,10 @@ export class Player {
     this.zip = { active: false, target: null, t: 0 };
     this.aimAnchor = null;
     this.zipAim = null;
+    this.missedAnchor = false;
+    this.justAttached = false;
+    this._aimOpts = { cameraYaw: 0, cameraPitch: 0.28, generous: false };
+    this._camForward = new THREE.Vector3();
 
     this.style = 0;
     this.combo = 0;
@@ -46,6 +50,7 @@ export class Player {
     this.bags = 0;
 
     this._makeWebLine(scene);
+    this._makeAimMarker(scene);
     this.mesh.position.copy(this.position);
   }
 
@@ -58,6 +63,20 @@ export class Player {
     this.web.line = new THREE.Line(geo, mat);
     this.web.line.visible = false;
     scene.add(this.web.line);
+  }
+
+  _makeAimMarker(scene) {
+    const geo = new THREE.SphereGeometry(0.55, 10, 10);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x4ade80,
+      transparent: true,
+      opacity: 0.85,
+      depthTest: false,
+    });
+    this.aimMarker = new THREE.Mesh(geo, mat);
+    this.aimMarker.visible = false;
+    this.aimMarker.renderOrder = 10;
+    scene.add(this.aimMarker);
   }
 
   get forward() {
@@ -81,9 +100,11 @@ export class Player {
     return this.velocity.length();
   }
 
-  update(dt, input, cameraYaw) {
+  update(dt, input, cameraYaw, cameraPitch = 0.28, aimOpts = null) {
     this.comboTimer = Math.max(0, this.comboTimer - dt);
     if (this.comboTimer <= 0) this.combo = 0;
+    this.justAttached = false;
+    this.missedAnchor = false;
 
     // Camera relative move
     const axis = input.axis();
@@ -100,7 +121,12 @@ export class Player {
       }
     }
 
-    this.aimAnchor = this.city.findSwingAnchor(this.position, this.forward, true);
+    // Aim with camera facing (mobile has no mouse) + optional generous cone
+    const opts = aimOpts || this._aimOpts;
+    opts.cameraYaw = cameraYaw;
+    opts.cameraPitch = cameraPitch;
+    this._camForward.set(-Math.sin(cameraYaw), 0, -Math.cos(cameraYaw));
+    this.aimAnchor = this.city.findSwingAnchor(this.position, this._camForward, true, opts);
     this.zipAim = this.city.findZipTarget(this.position, this.lookDir);
 
     if (this.zip.active) {
@@ -181,6 +207,7 @@ export class Player {
 
     animateHero(this.mesh, this.state, this.speed, performance.now() * 0.001);
     this._updateWebVisual();
+    this._updateAimMarker(input);
 
     if (!this.grounded) this.airTime += dt;
     else this.airTime = 0;
@@ -232,9 +259,13 @@ export class Player {
       this.state = 'air';
     }
 
-    // Hold Space to swing when airborne or after jump
-    if (input.jumpHeld() && !this.grounded && this.aimAnchor) {
-      this._attachWeb(this.aimAnchor);
+    // Hold Space / SWING to attach when airborne
+    if (input.jumpHeld() && !this.grounded) {
+      if (this.aimAnchor) {
+        this._attachWeb(this.aimAnchor);
+      } else {
+        this.missedAnchor = true;
+      }
     }
 
     if (input.zipPressed() && this.zipAim) {
@@ -245,6 +276,7 @@ export class Player {
   }
 
   _attachWeb(anchor) {
+    const wasActive = this.web.active;
     this.web.active = true;
     this.web.pivot = anchor.pivot.clone();
     this.web.visual = anchor.visualPivot.clone();
@@ -253,8 +285,25 @@ export class Player {
     this.web.softT = 0;
     this.state = 'swinging';
     this.web.line.visible = true;
-    this.audio.swingAttach();
-    this._addStyle(40, 'Swing');
+    if (!wasActive) {
+      this.justAttached = true;
+      this.audio.swingAttach();
+      this._addStyle(40, 'Swing');
+    }
+  }
+
+  _updateAimMarker(input) {
+    if (!this.aimMarker) return;
+    const show =
+      !!this.aimAnchor &&
+      !this.web.active &&
+      (input.jumpHeld() || !this.grounded);
+    this.aimMarker.visible = show;
+    if (show) {
+      this.aimMarker.position.copy(this.aimAnchor.visualPivot || this.aimAnchor.point);
+      const pulse = 0.9 + Math.sin(performance.now() * 0.012) * 0.15;
+      this.aimMarker.scale.setScalar(pulse);
+    }
   }
 
   _detachWeb(boost = true) {
@@ -372,8 +421,9 @@ export class Player {
         this.state = 'air';
         this._addStyle(100, 'Wall Jump');
       }
-      if (input.jumpHeld() && this.aimAnchor) {
-        this._attachWeb(this.aimAnchor);
+      if (input.jumpHeld()) {
+        if (this.aimAnchor) this._attachWeb(this.aimAnchor);
+        else this.missedAnchor = true;
       }
     }
   }
@@ -425,7 +475,10 @@ export class Player {
 
   // Test helpers
   forceAttachNearest() {
-    const anchor = this.city.findSwingAnchor(this.position, this.forward, true);
+    const anchor = this.city.findSwingAnchor(this.position, this._camForward.lengthSq() ? this._camForward : this.forward, true, {
+      generous: true,
+      cameraYaw: this.yaw,
+    });
     if (anchor) {
       this.grounded = false;
       this.position.y = Math.max(this.position.y, 18);

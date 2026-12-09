@@ -1,12 +1,13 @@
 /**
  * On-screen multi-touch controls: left joystick + action buttons + right-half look drag.
+ * Tracks pointers by id so slide-off the button keeps the action held until pointerup.
  */
 export class TouchControls {
   constructor(root, input) {
     this.root = root;
     this.input = input;
     this.active = false;
-    this._pointers = new Map(); // pointerId -> {role, ox, oy, x, y}
+    this._pointers = new Map(); // pointerId -> {role, ...}
     this._lookId = null;
     this._stickId = null;
     this._built = false;
@@ -25,6 +26,7 @@ export class TouchControls {
     this.btnZip = this.root.querySelector('#btn-touch-zip');
     this.btnLaunch = this.root.querySelector('#btn-touch-launch');
     this.btnDive = this.root.querySelector('#btn-touch-dive');
+    this.actions = this.root.querySelector('#touch-actions');
 
     const zone = this.root;
     zone.addEventListener('pointerdown', this._onDown, { passive: false });
@@ -55,39 +57,89 @@ export class TouchControls {
     e.stopPropagation?.();
   }
 
+  _tryCapture(el, pointerId) {
+    try {
+      el?.setPointerCapture?.(pointerId);
+    } catch {
+      /* Synthetic / already-released pointers — keep tracking by id instead */
+    }
+  }
+
   _hitButton(target) {
     return target?.closest?.('[data-touch-action]');
+  }
+
+  /** Generous hit pads so thumbs don't miss SWING into look-drag. */
+  _nearestButton(clientX, clientY) {
+    const buttons = [this.btnSwing, this.btnJump, this.btnZip, this.btnLaunch, this.btnDive];
+    let best = null;
+    let bestD = Infinity;
+    for (const b of buttons) {
+      if (!b) continue;
+      const r = b.getBoundingClientRect();
+      const cx = Math.min(Math.max(clientX, r.left), r.right);
+      const cy = Math.min(Math.max(clientY, r.top), r.bottom);
+      const d = Math.hypot(clientX - cx, clientY - cy);
+      const pad = b === this.btnSwing ? 36 : 20;
+      if (d <= pad && d < bestD) {
+        best = b;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  _inActionsZone(clientX, clientY) {
+    if (!this.actions) return false;
+    const r = this.actions.getBoundingClientRect();
+    return (
+      clientX >= r.left - 28 &&
+      clientX <= r.right + 28 &&
+      clientY >= r.top - 28 &&
+      clientY <= r.bottom + 28
+    );
   }
 
   _onDown = (e) => {
     if (!this.active) return;
     this._prevent(e);
-    const btn = this._hitButton(e.target);
+
+    let btn = this._hitButton(e.target);
+    if (!btn) btn = this._nearestButton(e.clientX, e.clientY);
+
     if (btn) {
       this._pressButton(btn.dataset.touchAction, e.pointerId, true);
       btn.classList.add('pressed');
-      btn.setPointerCapture?.(e.pointerId);
+      this._tryCapture(btn, e.pointerId);
       this._pointers.set(e.pointerId, { role: 'button', action: btn.dataset.touchAction, el: btn });
       return;
     }
 
     const rect = this.stickBase.getBoundingClientRect();
     const inStick =
-      e.clientX >= rect.left - 24 &&
-      e.clientX <= rect.right + 24 &&
-      e.clientY >= rect.top - 24 &&
-      e.clientY <= rect.bottom + 24;
+      e.clientX >= rect.left - 28 &&
+      e.clientX <= rect.right + 28 &&
+      e.clientY >= rect.top - 28 &&
+      e.clientY <= rect.bottom + 28;
 
     if (inStick && this._stickId == null) {
       this._stickId = e.pointerId;
-      this._pointers.set(e.pointerId, { role: 'stick', ox: rect.left + rect.width / 2, oy: rect.top + rect.height / 2 });
-      this.stickBase.setPointerCapture?.(e.pointerId);
+      this._pointers.set(e.pointerId, {
+        role: 'stick',
+        ox: rect.left + rect.width / 2,
+        oy: rect.top + rect.height / 2,
+      });
+      this._tryCapture(this.stickBase, e.pointerId);
       this._updateStick(e.clientX, e.clientY);
       return;
     }
 
-    // Right half look (or any remaining touch not on left stick)
-    if (e.clientX > window.innerWidth * 0.42 && this._lookId == null) {
+    // Right-half look — never steal touches meant for the action cluster
+    if (
+      e.clientX > window.innerWidth * 0.42 &&
+      this._lookId == null &&
+      !this._inActionsZone(e.clientX, e.clientY)
+    ) {
       this._lookId = e.pointerId;
       this._pointers.set(e.pointerId, { role: 'look', x: e.clientX, y: e.clientY });
     }
@@ -107,6 +159,7 @@ export class TouchControls {
       this.input.touchLook.dx += dx;
       this.input.touchLook.dy += dy;
     }
+    // button: keep held regardless of finger position (tracked by pointerId)
   };
 
   _onUp = (e) => {
@@ -154,7 +207,9 @@ export class TouchControls {
     };
     const key = map[action];
     if (!key) return;
-    if (action === 'zip' || action === 'launch' || action === 'jump') {
+
+    // Edge-triggered actions (incl. SWING so grounded jumpPressed works)
+    if (action === 'zip' || action === 'launch' || action === 'jump' || action === 'swing') {
       if (down) {
         this.input[key] = true;
         this.input._touchJust.add(action);
