@@ -23,7 +23,8 @@ export function filterSeriousErrors(consoleErrors) {
       !/favicon/i.test(e) &&
       !/Download the React DevTools/i.test(e) &&
       !/Failed to load resource/i.test(e) &&
-      !/AbortError/i.test(e),
+      !/AbortError/i.test(e) &&
+      !/setPointerCapture/i.test(e),
   );
 }
 

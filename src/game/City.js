@@ -32,6 +32,18 @@ export class City {
     this._makeSharedGeos();
     this._makeGroundAndWater();
     this._makeSky();
+
+    // Scratch vectors for findSwingAnchor (avoid per-frame allocs on touch)
+    this._aimScratch = {
+      origin: new THREE.Vector3(),
+      forward: new THREE.Vector3(),
+      dir: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+      ahead: new THREE.Vector3(),
+      travel: new THREE.Vector3(),
+      pivot: new THREE.Vector3(),
+      up: new THREE.Vector3(0, 1, 0),
+    };
   }
 
   _makeSharedGeos() {
@@ -483,34 +495,65 @@ export class City {
     return best;
   }
 
-  /** Find best swing anchor with auto-aim fan. */
-  findSwingAnchor(pos, forward, preferUp = true) {
+  /**
+   * Find best swing anchor with auto-aim fan.
+   * opts: { cameraYaw, cameraPitch, generous } — mobile uses camera + wider cone.
+   */
+  findSwingAnchor(pos, forward, preferUp = true, opts = {}) {
+    const generous = !!opts.generous;
     const candidates = [];
-    const yawOffsets = [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.1, -1.1];
-    const pitchOffsets = preferUp
-      ? [0.35, 0.55, 0.2, 0.75, 0.1, 0.9, 0.45]
-      : [0.15, 0.35, 0.55, 0.05, 0.7];
+    const yawOffsets = generous
+      ? [0, 0.2, -0.2, 0.45, -0.45, 0.75, -0.75, 1.1, -1.1, 1.45, -1.45]
+      : [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.1, -1.1];
+    const pitchOffsets = generous
+      ? preferUp
+        ? [0.2, 0.35, 0.5, 0.65, 0.85, 1.05, 0.1, 0.45, 0.75]
+        : [0.1, 0.25, 0.4, 0.55, 0.7, 0.05]
+      : preferUp
+        ? [0.35, 0.55, 0.2, 0.75, 0.1, 0.9, 0.45]
+        : [0.15, 0.35, 0.55, 0.05, 0.7];
 
-    const origin = pos.clone();
+    const s = this._aimScratch;
+    const origin = s.origin.copy(pos);
     origin.y += 1.2;
+
+    // Prefer camera-facing aim when provided (mobile has no mouse aim)
+    const aimFwd = s.forward;
+    if (typeof opts.cameraYaw === 'number') {
+      aimFwd.set(-Math.sin(opts.cameraYaw), 0, -Math.cos(opts.cameraYaw));
+    } else {
+      aimFwd.copy(forward).setY(0);
+      if (aimFwd.lengthSq() < 1e-6) aimFwd.set(0, 0, -1);
+      else aimFwd.normalize();
+    }
+
+    // Bias pitch fan toward camera look-down on phones
+    const pitchBias =
+      typeof opts.cameraPitch === 'number' ? Math.min(Math.max(opts.cameraPitch - 0.28, -0.2), 0.45) : 0;
+    const maxDist = generous ? 125 : 95;
 
     for (const yaw of yawOffsets) {
       for (const pitch of pitchOffsets) {
-        const dir = forward.clone();
-        dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-        const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
-        dir.applyAxisAngle(right, -pitch);
+        const dir = s.dir.copy(aimFwd);
+        dir.applyAxisAngle(s.up, yaw);
+        const right = s.right.crossVectors(dir, s.up);
+        if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+        else right.normalize();
+        dir.applyAxisAngle(right, -(pitch + pitchBias));
         dir.normalize();
-        const hit = this.raycastBuildings(origin, dir, 95);
+        const hit = this.raycastBuildings(origin, dir, maxDist);
         if (!hit) continue;
-        if (hit.point.y < pos.y - 8) continue;
-        if (hit.point.y < 8) continue;
+        if (hit.point.y < pos.y - (generous ? 14 : 8)) continue;
+        if (hit.point.y < (generous ? 5 : 8)) continue;
 
-        const ahead = hit.point.clone().sub(pos);
-        const forwardDot = ahead.clone().setY(0).normalize().dot(forward.clone().setY(0).normalize());
-        const heightBonus = Math.min(hit.point.y - pos.y, 40) * 0.4;
-        const distScore = 40 - Math.abs(hit.distance - 35);
-        const score = forwardDot * 25 + heightBonus + distScore - Math.abs(yaw) * 4;
+        const ahead = s.ahead.copy(hit.point).sub(pos);
+        ahead.y = 0;
+        const flatLen = ahead.length();
+        const forwardDot = flatLen > 1e-4 ? ahead.normalize().dot(aimFwd) : 0;
+        const heightBonus = Math.min(hit.point.y - pos.y, 50) * (generous ? 0.55 : 0.4);
+        const idealDist = generous ? 42 : 35;
+        const distScore = 45 - Math.abs(hit.distance - idealDist);
+        const score = forwardDot * (generous ? 32 : 25) + heightBonus + distScore - Math.abs(yaw) * (generous ? 2.5 : 4);
         candidates.push({ ...hit, score, visualPivot: hit.point.clone() });
       }
     }
@@ -520,13 +563,13 @@ export class City {
     const best = candidates[0];
 
     // Physics pivot pulled toward travel line so swing stays useful
-    const travel = forward.clone().setY(0).normalize();
-    const pivot = best.point.clone().lerp(
-      new THREE.Vector3(pos.x, best.point.y, pos.z).add(travel.multiplyScalar(8)),
-      0.55,
-    );
+    const travel = s.travel.copy(aimFwd).setY(0);
+    if (travel.lengthSq() < 1e-6) travel.set(0, 0, -1);
+    else travel.normalize();
+    const pivot = s.pivot.set(pos.x, best.point.y, pos.z).addScaledVector(travel, 8);
+    pivot.lerp(best.point, 0.45);
     pivot.y = Math.max(pivot.y, pos.y + 6);
-    best.pivot = pivot;
+    best.pivot = pivot.clone();
     return best;
   }
 
