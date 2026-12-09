@@ -1,9 +1,31 @@
-/** Lightweight procedural SFX via Web Audio API (original / CC0-style). */
+/** Lightweight procedural SFX via Web Audio API (original / CC0-style). Safari-safe unlock. */
 export class GameAudio {
   constructor() {
     this.ctx = null;
     this.enabled = true;
     this._amb = null;
+    this._unlocked = false;
+  }
+
+  /** Call from a user gesture (click / touch) before / with start. */
+  unlock() {
+    const ctx = this.ensure();
+    if (!ctx) return Promise.resolve(false);
+    const p = ctx.state === 'suspended' ? ctx.resume() : Promise.resolve();
+    return p
+      .then(() => {
+        // iOS sometimes needs a silent buffer play to fully unlock
+        if (!this._unlocked) {
+          const buffer = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
+          src.buffer = buffer;
+          src.connect(ctx.destination);
+          src.start(0);
+          this._unlocked = true;
+        }
+        return true;
+      })
+      .catch(() => false);
   }
 
   ensure() {
@@ -12,8 +34,19 @@ export class GameAudio {
       if (!AC) return null;
       this.ctx = new AC();
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state === 'suspended') {
+      // Best-effort resume; unlock() is the reliable path
+      this.ctx.resume?.();
+    }
     return this.ctx;
+  }
+
+  pause() {
+    if (this.ctx && this.ctx.state === 'running') this.ctx.suspend?.();
+  }
+
+  resume() {
+    return this.unlock();
   }
 
   startAmbience() {
@@ -30,7 +63,11 @@ export class GameAudio {
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
-    osc.start();
+    try {
+      osc.start();
+    } catch {
+      /* already started */
+    }
     this._amb = { osc, gain };
   }
 
@@ -63,12 +100,13 @@ export class GameAudio {
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.value = freq;
-    gain.gain.setValueAtTime(vol, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    const t = ctx.currentTime;
+    gain.gain.setValueAtTime(Math.max(vol, 0.0001), t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start();
-    osc.stop(ctx.currentTime + dur + 0.02);
+    osc.stop(t + dur + 0.02);
   }
 
   _sweep(from, to, dur, vol) {
@@ -77,14 +115,15 @@ export class GameAudio {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(from, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(to, ctx.currentTime + dur);
-    gain.gain.setValueAtTime(vol, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    const t = ctx.currentTime;
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.exponentialRampToValueAtTime(to, t + dur);
+    gain.gain.setValueAtTime(Math.max(vol, 0.0001), t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start();
-    osc.stop(ctx.currentTime + dur + 0.02);
+    osc.stop(t + dur + 0.02);
   }
 
   _noiseBurst(dur, vol) {

@@ -1,0 +1,25 @@
+{
+  "project": "chromium",
+  "fps": 22,
+  "moved": 1.8730871230007011,
+  "swung": {
+    "ok": true,
+    "swingingStart": true,
+    "swingingEnd": true,
+    "startPos": [
+      24,
+      28,
+      24
+    ],
+    "endPos": [
+      24.143022803767327,
+      21.898906729191307,
+      12.864199324620904
+    ],
+    "state": "swinging",
+    "fps": 22,
+    "quality": "medium",
+    "isTouch": false
+  },
+  "note": "Headless software GL; real devices are faster."
+}

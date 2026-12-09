@@ -2,7 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="description" content="Unofficial Spider-Man-inspired fan game — swing through a procedural Manhattan in your browser." />
     <title>Web Runner NYC — Fan Project</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕸️</text></svg>" />
@@ -14,12 +19,16 @@
     <div id="app">
       <canvas id="game-canvas"></canvas>
 
+      <div id="rotate-hint" aria-live="polite">
+        Rotate for the best swing — landscape recommended
+      </div>
+
       <div id="start-screen" class="overlay">
         <div class="start-panel">
           <p class="fan-badge">Unofficial fan project — not affiliated with Marvel or Insomniac</p>
           <h1>WEB RUNNER<br /><span>NYC</span></h1>
           <p class="tagline">Swing a stylized web-hero through a procedural Manhattan skyline.</p>
-          <div class="howto">
+          <div class="howto" id="howto-keyboard">
             <h2>How to play</h2>
             <ul>
               <li><kbd>WASD</kbd> move &amp; steer mid-air</li>
@@ -31,7 +40,17 @@
               <li>Collect glowing backpacks · hit ring races for style</li>
             </ul>
           </div>
-          <button id="btn-start" class="primary">Start Swinging</button>
+          <div class="howto hidden" id="howto-touch">
+            <h2>Touch controls</h2>
+            <ul>
+              <li>Left stick — move &amp; steer</li>
+              <li>Hold <strong>SWING</strong> — jump + web (auto-aims)</li>
+              <li><strong>JUMP</strong> · <strong>ZIP</strong> · <strong>LAUNCH</strong> · <strong>DIVE</strong></li>
+              <li>Drag on the right half of the screen to look</li>
+              <li>Landscape works best · portrait still plays</li>
+            </ul>
+          </div>
+          <button id="btn-start" class="primary" type="button">Start Swinging</button>
           <p class="credit">Built for Anthony DiTano · Original hero from primitives · CC0-style synth audio</p>
         </div>
       </div>
@@ -60,8 +79,22 @@
             <option value="medium" selected>Medium</option>
             <option value="high">High</option>
           </select>
+          <button id="btn-fullscreen" class="icon-btn hidden" type="button" title="Fullscreen">⛶</button>
         </div>
         <div id="toast"></div>
+
+        <div id="touch-controls" class="hidden" aria-hidden="true">
+          <div id="touch-stick" aria-label="Move stick">
+            <div id="touch-stick-knob"></div>
+          </div>
+          <div id="touch-actions">
+            <button type="button" class="touch-btn" id="btn-touch-jump" data-touch-action="jump">JUMP</button>
+            <button type="button" class="touch-btn" id="btn-touch-zip" data-touch-action="zip">ZIP</button>
+            <button type="button" class="touch-btn" id="btn-touch-launch" data-touch-action="launch">LAUNCH</button>
+            <button type="button" class="touch-btn" id="btn-touch-dive" data-touch-action="dive">DIVE</button>
+            <button type="button" class="touch-btn swing" id="btn-touch-swing" data-touch-action="swing">SWING</button>
+          </div>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.js"></script>

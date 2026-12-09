@@ -43,24 +43,29 @@ export class City {
   }
 
   _makeWindowTexture() {
-    const size = 64;
+    // Keep textures small for iOS memory pressure (32px is enough for tiling).
+    const size = this.quality === 'high' ? 64 : 32;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#9aa3b0';
     ctx.fillRect(0, 0, size, size);
-    for (let y = 2; y < size; y += 8) {
-      for (let x = 2; x < size; x += 8) {
+    const step = size === 64 ? 8 : 4;
+    for (let y = 1; y < size; y += step) {
+      for (let x = 1; x < size; x += step) {
         const lit = (x * y) % 7 > 3;
         ctx.fillStyle = lit ? '#dbe7f5' : '#2a3340';
-        ctx.fillRect(x, y, 5, 5);
+        ctx.fillRect(x, y, Math.max(2, step - 1), Math.max(2, step - 1));
       }
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
+    tex.anisotropy = this.quality === 'high' ? 4 : 1;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     return tex;
   }
 
@@ -120,6 +125,14 @@ export class City {
   setQuality(quality) {
     this.quality = quality;
     this.sun.castShadow = quality !== 'low';
+    if (this.sun.castShadow && this.sun.shadow?.mapSize) {
+      const s = quality === 'high' ? 1024 : 512;
+      this.sun.shadow.mapSize.set(s, s);
+    }
+    // Tighten fog on low for shorter perceived draw distance / fill cost
+    if (this.scene?.fog) {
+      this.scene.fog.density = quality === 'low' ? 0.0022 : quality === 'medium' ? 0.0014 : 0.00115;
+    }
   }
 
   update(playerPos, dt, timeOfDay) {
@@ -196,8 +209,11 @@ export class City {
     }
 
     this._buildRoads(root, originX, originZ);
-    if (this.quality !== 'low') {
-      this._spawnTraffic(root, originX, originZ, key);
+    // Low quality (mobile default): skip cars/peds for GPU + CPU headroom
+    if (this.quality === 'medium') {
+      this._spawnTraffic(root, originX, originZ, key, { cars: 1, peds: 0 });
+    } else if (this.quality === 'high') {
+      this._spawnTraffic(root, originX, originZ, key, { cars: 1, peds: 3 });
     }
 
     this.group.add(root);
@@ -383,27 +399,29 @@ export class City {
     root.add(street);
   }
 
-  _spawnTraffic(root, ox, oz, key) {
-    const carMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color().setHSL(hash2(ox, oz), 0.55, 0.45),
-      roughness: 0.4,
-      metalness: 0.3,
-    });
-    const car = new THREE.Mesh(this.carGeo, carMat);
-    car.position.set(ox + CITY.avenueWidth * 0.2, 0.6, oz - CITY.blockSize * 0.4);
-    root.add(car);
-    this.vehicles.push({
-      mesh: car,
-      chunkKey: key,
-      axis: 'z',
-      speed: 12 + hash2(oz, ox) * 10,
-      base: ox + CITY.avenueWidth * 0.2,
-      z0: oz,
-    });
+  _spawnTraffic(root, ox, oz, key, { cars = 1, peds = 0 } = {}) {
+    if (cars > 0) {
+      const carMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setHSL(hash2(ox, oz), 0.55, 0.45),
+        roughness: 0.4,
+        metalness: 0.3,
+      });
+      const car = new THREE.Mesh(this.carGeo, carMat);
+      car.position.set(ox + CITY.avenueWidth * 0.2, 0.6, oz - CITY.blockSize * 0.4);
+      root.add(car);
+      this.vehicles.push({
+        mesh: car,
+        chunkKey: key,
+        axis: 'z',
+        speed: 12 + hash2(oz, ox) * 10,
+        base: ox + CITY.avenueWidth * 0.2,
+        z0: oz,
+      });
+    }
 
-    if (this.quality === 'high') {
+    if (peds > 0) {
       const pedMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.8 });
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < peds; i++) {
         const ped = new THREE.Mesh(this.pedGeo, pedMat);
         ped.position.set(ox - 16 + i * 4, 0.85, oz + 16);
         root.add(ped);

@@ -4,13 +4,25 @@ export class Input {
     this.justPressed = new Set();
     this.mouse = { x: 0, y: 0, dx: 0, dy: 0, buttons: 0 };
     this.pointerLocked = false;
+    this.wantPointerLock = false;
     this.gamepadIndex = null;
     this._bound = false;
+
+    // Touch state (filled by TouchControls)
+    this.touchAxis = { x: 0, z: 0 };
+    this.touchLook = { dx: 0, dy: 0 };
+    this.touchSwing = false;
+    this.touchJump = false;
+    this.touchZip = false;
+    this.touchLaunch = false;
+    this.touchDive = false;
+    this._touchJust = new Set();
   }
 
-  bind(canvas) {
+  bind(canvas, { enablePointerLock = false } = {}) {
     if (this._bound) return;
     this._bound = true;
+    this.wantPointerLock = !!enablePointerLock;
 
     window.addEventListener('keydown', (e) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
@@ -27,30 +39,64 @@ export class Input {
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.justPressed.clear();
+      this._touchJust.clear();
     });
 
-    canvas.addEventListener('mousedown', (e) => {
-      this.mouse.buttons |= 1 << e.button;
-      if (e.button === 0 && !this.pointerLocked) {
-        canvas.requestPointerLock?.();
+    // Pointer events (mouse) — pointer lock is optional, never required
+    const onPointerDown = (e) => {
+      if (e.pointerType === 'touch') return;
+      this.mouse.buttons |= 1 << (e.button || 0);
+      if (this.wantPointerLock && e.button === 0 && canvas.requestPointerLock) {
+        try {
+          canvas.requestPointerLock();
+        } catch {
+          /* ignore — Safari / permissions */
+        }
       }
-    });
+    };
 
-    window.addEventListener('mouseup', (e) => {
-      this.mouse.buttons &= ~(1 << e.button);
-    });
+    const onPointerUp = (e) => {
+      if (e.pointerType === 'touch') return;
+      this.mouse.buttons &= ~(1 << (e.button || 0));
+    };
 
-    window.addEventListener('mousemove', (e) => {
+    const onPointerMove = (e) => {
+      if (e.pointerType === 'touch') return;
       if (document.pointerLockElement === canvas) {
         this.pointerLocked = true;
-        this.mouse.dx += e.movementX;
-        this.mouse.dy += e.movementY;
+        this.mouse.dx += e.movementX || 0;
+        this.mouse.dy += e.movementY || 0;
       } else {
         this.pointerLocked = false;
+        // Optional free-look with primary button held (trackpad/mouse without lock)
+        if (this.mouse.buttons & 1) {
+          this.mouse.dx += e.movementX || 0;
+          this.mouse.dy += e.movementY || 0;
+        }
       }
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
-    });
+    };
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointermove', onPointerMove);
+
+    // Mouse fallbacks if PointerEvent missing
+    if (!window.PointerEvent) {
+      canvas.addEventListener('mousedown', (e) => onPointerDown({ ...e, pointerType: 'mouse', button: e.button }));
+      window.addEventListener('mouseup', (e) => onPointerUp({ ...e, pointerType: 'mouse', button: e.button }));
+      window.addEventListener('mousemove', (e) =>
+        onPointerMove({
+          ...e,
+          pointerType: 'mouse',
+          movementX: e.movementX,
+          movementY: e.movementY,
+          clientX: e.clientX,
+          clientY: e.clientY,
+        }),
+      );
+    }
 
     window.addEventListener('gamepadconnected', (e) => {
       this.gamepadIndex = e.gamepad.index;
@@ -59,8 +105,11 @@ export class Input {
 
   endFrame() {
     this.justPressed.clear();
+    this._touchJust.clear();
     this.mouse.dx = 0;
     this.mouse.dy = 0;
+    this.touchLook.dx = 0;
+    this.touchLook.dy = 0;
   }
 
   down(code) {
@@ -79,12 +128,13 @@ export class Input {
     if (this.down('KeyW')) z -= 1;
     if (this.down('KeyS')) z += 1;
 
+    x += this.touchAxis.x;
+    z += this.touchAxis.z;
+
     const pad = this._pad();
     if (pad) {
-      const lx = deadzone(pad.axes[0] || 0);
-      const ly = deadzone(pad.axes[1] || 0);
-      x += lx;
-      z += ly;
+      x += deadzone(pad.axes[0] || 0);
+      z += deadzone(pad.axes[1] || 0);
     }
 
     const len = Math.hypot(x, z);
@@ -106,6 +156,8 @@ export class Input {
 
     yaw += this.mouse.dx * 0.0022;
     pitch += this.mouse.dy * 0.0022;
+    yaw += this.touchLook.dx * 0.0045;
+    pitch += this.touchLook.dy * 0.0045;
 
     const pad = this._pad();
     if (pad) {
@@ -118,27 +170,32 @@ export class Input {
 
   jumpHeld() {
     const pad = this._pad();
-    return this.down('Space') || !!(pad && pad.buttons[0]?.pressed);
+    return this.down('Space') || this.touchSwing || this.touchJump || !!(pad && pad.buttons[0]?.pressed);
   }
 
   jumpPressed() {
     const pad = this._pad();
-    return this.pressed('Space') || !!(pad && pad.buttons[0]?.pressed && pad.buttons[0].value === 1);
+    return (
+      this.pressed('Space') ||
+      this._touchJust.has('jump') ||
+      this._touchJust.has('swing') ||
+      !!(pad && pad.buttons[0]?.pressed && pad.buttons[0].value === 1)
+    );
   }
 
   sprintHeld() {
     const pad = this._pad();
-    return this.down('ShiftLeft') || this.down('ShiftRight') || !!(pad && pad.buttons[10]?.pressed);
+    return this.down('ShiftLeft') || this.down('ShiftRight') || this.touchDive || !!(pad && pad.buttons[10]?.pressed);
   }
 
   zipPressed() {
     const pad = this._pad();
-    return this.pressed('KeyE') || !!(pad && pad.buttons[1]?.pressed);
+    return this.pressed('KeyE') || this._touchJust.has('zip') || !!(pad && pad.buttons[1]?.pressed);
   }
 
   launchPressed() {
     const pad = this._pad();
-    return this.pressed('KeyF') || !!(pad && pad.buttons[2]?.pressed);
+    return this.pressed('KeyF') || this._touchJust.has('launch') || !!(pad && pad.buttons[2]?.pressed);
   }
 
   _pad() {

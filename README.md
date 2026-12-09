@@ -24,10 +24,25 @@ Owner: **Anthony DiTano** ([@aditano](https://github.com/aditano))
 | `E` | Web-zip to a point |
 | `F` | Point-launch off a ledge / rooftop |
 | `↑↓←→` | Camera look |
-| Mouse | Optional look (click canvas for pointer lock) |
+| Mouse | Optional look (pointer lock is optional, not required) |
 | `H` | Toggle controls overlay |
 | `Q` | Cycle quality (Low / Medium / High) |
 | Gamepad | Supported (A jump/swing, B zip, X launch, sticks move/look) |
+
+## Mobile controls
+
+Phones and tablets get on-screen multi-touch controls (landscape recommended; portrait shows a soft hint):
+
+| Control | Action |
+| --- | --- |
+| Left virtual stick | Move / steer |
+| Hold **SWING** | Jump + web swing (auto-aim) |
+| **JUMP** / **ZIP** / **LAUNCH** / **DIVE** | Traversal actions |
+| Drag on the right half of the screen | Look (auto-follow camera still works) |
+
+Mobile defaults to **Low** quality (DPR capped ~1.5, fewer cars/peds, shorter draw distance) and auto-drops to Low if FPS stays under 30. Fullscreen is offered only where the element Fullscreen API works (skipped on iPhone Safari).
+
+![Mobile iPhone gameplay](docs/screenshots/mobile-iphone.png)
 
 ## Features
 
@@ -48,7 +63,7 @@ npm run dev
 ```bash
 npm run build      # must exit 0
 npm run preview
-npm run test:smoke # Playwright headless smoke (build + preview + swing check)
+npm run test:smoke # Playwright matrix: chromium, webkit, iPhone 15, Pixel 7
 ```
 
 ## Deploy

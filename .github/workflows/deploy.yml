@@ -35,10 +35,10 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium webkit
 
-      - name: Smoke test
+      - name: Smoke test matrix
         run: npm run test:smoke
         env:
           CI: true
