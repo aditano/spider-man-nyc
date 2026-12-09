@@ -44,12 +44,9 @@ jobs:
           CI: true
           SMOKE_BASE_URL: http://127.0.0.1:4173/spider-man-nyc/
 
-      - name: Prepare Pages artifact
+      - name: Prepare dist
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          touch dist/.nojekyll
-          # Ensure relative assets resolve under /spider-man-nyc/
-          test -f dist/index.html
+        run: touch dist/.nojekyll
 
       - name: Upload Pages artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -59,18 +56,13 @@ jobs:
 
       - name: Publish gh-pages branch fallback
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          touch dist/.nojekyll
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          WORK=$(mktemp -d)
-          cp -R dist/. "$WORK/"
-          cd "$WORK"
-          git init -b gh-pages
-          git add -A
-          git commit -m "Deploy ${GITHUB_SHA}"
-          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git push -u origin gh-pages --force
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          force_orphan: true
+          enable_jekyll: false
+          destination_dir: .
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -87,9 +79,10 @@ jobs:
 
       - name: Report Pages status
         run: |
-          if [ "${{ steps.deployment.outcome }}" != "success" ]; then
-            echo "::warning::actions/deploy-pages did not succeed. Ensure Settings → Pages → Source is 'GitHub Actions', or Deploy from branch 'gh-pages' / (root)."
-            echo "Fallback gh-pages branch was updated by the build job."
-            # Fail the job so we notice until Pages is enabled, but site may still serve from gh-pages once enabled.
-            exit 1
+          if [ "${{ steps.deployment.outcome }}" = "success" ]; then
+            echo "Pages deploy succeeded: ${{ steps.deployment.outputs.page_url }}"
+            exit 0
           fi
+          echo "::warning::actions/deploy-pages needs Settings → Pages → Source = GitHub Actions (or Deploy from branch gh-pages)."
+          echo "gh-pages branch was updated as a fallback publish target."
+          exit 1
