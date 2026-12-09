@@ -72,17 +72,43 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Ensure GitHub Pages site exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          CODE=$(curl -sS -o /tmp/pages.json -w "%{http_code}" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages" || true)
+          echo "GET pages => $CODE"
+          cat /tmp/pages.json || true
+          if [ "$CODE" = "404" ]; then
+            echo "Creating Pages site (workflow build)…"
+            curl -sS -o /tmp/create_pages.json -w "\nHTTP:%{http_code}\n" \
+              -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages" \
+              -d '{"build_type":"workflow"}' || true
+            cat /tmp/create_pages.json || true
+            # Fallback: classic gh-pages branch source
+            curl -sS -o /tmp/create_pages2.json -w "\nHTTP:%{http_code}\n" \
+              -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages" \
+              -d '{"build_type":"legacy","source":{"branch":"gh-pages","path":"/"}}' || true
+            cat /tmp/create_pages2.json || true
+          fi
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        continue-on-error: true
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-        continue-on-error: true
 
-      - name: Report Pages status
-        run: |
-          if [ "${{ steps.deployment.outcome }}" = "success" ]; then
-            echo "Pages deploy succeeded: ${{ steps.deployment.outputs.page_url }}"
-            exit 0
-          fi
-          echo "::warning::actions/deploy-pages needs Settings → Pages → Source = GitHub Actions (or Deploy from branch gh-pages)."
-          echo "gh-pages branch was updated as a fallback publish target."
-          exit 1
+      - name: Report
+        run: echo "Deployed to ${{ steps.deployment.outputs.page_url }}"
