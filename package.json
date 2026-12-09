@@ -1,0 +1,29 @@
+{
+  "name": "spider-man-nyc",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-based open-world NYC Spider-Man fan game with Spider-Man 2 style web swinging (Three.js, GitHub Pages)",
+  "author": "Anthony DiTano",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "playwright test",
+    "test:smoke": "playwright test tests/smoke.spec.js"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "playwright": "^1.65.2",
+    "vite": "^8.4.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aditano/spider-man-nyc.git"
+  },
+  "homepage": "https://aditano.github.io/spider-man-nyc/"
+}

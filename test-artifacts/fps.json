@@ -1,0 +1,21 @@
+{
+  "fps": 20,
+  "note": "Measured in headless Chromium with software GL; real M2 hardware will be faster.",
+  "swung": {
+    "ok": true,
+    "swingingStart": true,
+    "swingingEnd": true,
+    "startPos": [
+      24,
+      28,
+      24
+    ],
+    "endPos": [
+      24.143022803767327,
+      21.898906729191307,
+      12.864199324620904
+    ],
+    "state": "swinging"
+  },
+  "moved": 1.8730871230007011
+}

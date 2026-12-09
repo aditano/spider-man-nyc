@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+playwright-report/
+test-results/
+.vite/
+.env
+.env.*
+# Keep committed smoke screenshots under test-artifacts/ and docs/screenshots/

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="description" content="Unofficial Spider-Man-inspired fan game — swing through a procedural Manhattan in your browser." />
+    <title>Web Runner NYC — Fan Project</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕸️</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <div id="start-screen" class="overlay">
+        <div class="start-panel">
+          <p class="fan-badge">Unofficial fan project — not affiliated with Marvel or Insomniac</p>
+          <h1>WEB RUNNER<br /><span>NYC</span></h1>
+          <p class="tagline">Swing a stylized web-hero through a procedural Manhattan skyline.</p>
+          <div class="howto">
+            <h2>How to play</h2>
+            <ul>
+              <li><kbd>WASD</kbd> move &amp; steer mid-air</li>
+              <li><kbd>Space</kbd> jump · hold to swing (auto-aims)</li>
+              <li><kbd>Shift</kbd> sprint on ground · dive in air</li>
+              <li><kbd>E</kbd> web-zip to a point</li>
+              <li><kbd>F</kbd> point-launch off a ledge</li>
+              <li><kbd>←→↑↓</kbd> camera · mouse optional</li>
+              <li>Collect glowing backpacks · hit ring races for style</li>
+            </ul>
+          </div>
+          <button id="btn-start" class="primary">Start Swinging</button>
+          <p class="credit">Built for Anthony DiTano · Original hero from primitives · CC0-style synth audio</p>
+        </div>
+      </div>
+
+      <div id="hud" class="hidden">
+        <div id="speed-lines"></div>
+        <div class="hud-top">
+          <div class="stat"><span id="style-label">STYLE</span><span id="style-score">0</span></div>
+          <div class="stat"><span>BAGS</span><span id="bag-count">0 / 12</span></div>
+          <div class="stat"><span>COMBO</span><span id="combo-count">x0</span></div>
+        </div>
+        <div id="reticle"></div>
+        <div id="minimap"><canvas id="minimap-canvas" width="140" height="140"></canvas></div>
+        <div id="controls-overlay">
+          <div><kbd>WASD</kbd> move</div>
+          <div><kbd>Space</kbd> jump / hold swing</div>
+          <div><kbd>Shift</kbd> sprint / dive</div>
+          <div><kbd>E</kbd> zip · <kbd>F</kbd> launch</div>
+          <div><kbd>H</kbd> hide help · <kbd>Q</kbd> quality</div>
+        </div>
+        <div id="fps-panel">
+          <label><input type="checkbox" id="fps-toggle" checked /> FPS</label>
+          <span id="fps-value">--</span>
+          <select id="quality-select" title="Quality">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+          </select>
+        </div>
+        <div id="toast"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
