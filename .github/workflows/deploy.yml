@@ -109,6 +109,17 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        continue-on-error: true
 
       - name: Report
-        run: echo "Deployed to ${{ steps.deployment.outputs.page_url }}"
+        run: |
+          if [ "${{ steps.deployment.outcome }}" = "success" ]; then
+            echo "Deployed to ${{ steps.deployment.outputs.page_url }}"
+            exit 0
+          fi
+          echo "::error::GitHub Pages is not enabled on this repository yet."
+          echo "One-time owner action required:"
+          echo "  https://github.com/${GITHUB_REPOSITORY}/settings/pages"
+          echo "Set Source to 'GitHub Actions' (preferred) OR Deploy from branch 'gh-pages' / (root)."
+          echo "The build job already published the site artifact and updated the gh-pages branch."
+          exit 1
