@@ -34,7 +34,6 @@ export class Game {
     this._autoQuality = this.isTouch;
     this._raf = 0;
     this._missToastCooldown = 0;
-    this._prevWebActive = false;
 
     const cfg = QUALITY[this.quality];
     // Prefer WebGL2 when available (Safari 15+); Three falls back to WebGL1 automatically.
