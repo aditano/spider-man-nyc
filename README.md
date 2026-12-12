@@ -20,11 +20,12 @@ Owner: **Anthony DiTano** ([@aditano](https://github.com/aditano))
 | --- | --- |
 | `WASD` | Move / steer mid-air and while swinging |
 | `Space` | Jump; **hold** to swing (auto-aims at buildings) |
+| Click | Shoot a web to the building under the cursor (click again to release) |
+| Drag / `↑↓←→` | Temporary look offset; chase cam recenters behind your facing |
 | `Shift` | Sprint on ground · dive in air |
 | `E` | Web-zip to a point |
 | `F` | Point-launch off a ledge / rooftop |
-| `↑↓←→` | Camera look |
-| Mouse | Optional look (pointer lock is optional, not required) |
+| Trackpad | Mac-tuned smoothing, dead zones, and spike clamps (pointer lock not required) |
 | `H` | Toggle controls overlay |
 | `Q` | Cycle quality (Low / Medium / High) |
 | Gamepad | Supported (A jump/swing, B zip, X launch, sticks move/look) |
@@ -63,6 +64,7 @@ npm run dev
 ```bash
 npm run build      # must exit 0
 npm run preview
+npm run test:unit  # Node unit tests (pointer filter + chase camera)
 npm run test:smoke # Playwright matrix: chromium, webkit, iPhone 15, Pixel 7
 ```
 

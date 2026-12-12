@@ -6,66 +6,109 @@ export function createHero() {
   root.name = 'hero';
 
   const suit = new THREE.MeshStandardMaterial({
-    color: 0xb91c1c,
-    roughness: 0.55,
-    metalness: 0.15,
+    color: 0xc41e3a,
+    roughness: 0.42,
+    metalness: 0.22,
   });
   const navy = new THREE.MeshStandardMaterial({
-    color: 0x1e3a5f,
-    roughness: 0.5,
-    metalness: 0.2,
+    color: 0x152a45,
+    roughness: 0.38,
+    metalness: 0.28,
   });
   const web = new THREE.MeshStandardMaterial({
     color: 0xf8fafc,
-    roughness: 0.4,
-    metalness: 0.1,
+    roughness: 0.28,
+    metalness: 0.18,
+    emissive: 0x94a3b8,
+    emissiveIntensity: 0.08,
   });
   const lens = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    emissive: 0x88c0ff,
-    emissiveIntensity: 0.35,
-    roughness: 0.3,
+    emissive: 0x7dd3fc,
+    emissiveIntensity: 0.55,
+    roughness: 0.18,
+    metalness: 0.35,
+  });
+  const belt = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.5,
+    metalness: 0.4,
   });
 
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.55, 4, 8), suit);
-  torso.position.y = 1.05;
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.58, 5, 10), suit);
+  torso.position.y = 1.08;
   root.add(torso);
 
-  const abs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.35, 0.22), navy);
-  abs.position.set(0, 0.95, 0.08);
+  const abs = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.36, 0.24), navy);
+  abs.position.set(0, 0.96, 0.09);
   root.add(abs);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), suit);
-  head.position.y = 1.62;
+  // Subtle suit panel seams
+  const seam = new THREE.Mesh(
+    new THREE.BoxGeometry(0.02, 0.5, 0.02),
+    web,
+  );
+  seam.position.set(0, 1.12, 0.28);
+  root.add(seam);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 14, 12), suit);
+  head.position.y = 1.66;
   root.add(head);
 
-  const leftLens = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), lens);
-  leftLens.scale.set(1.4, 0.7, 0.5);
-  leftLens.position.set(-0.08, 1.64, 0.16);
+  const leftLens = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), lens);
+  leftLens.scale.set(1.55, 0.72, 0.48);
+  leftLens.position.set(-0.085, 1.68, 0.175);
   root.add(leftLens);
   const rightLens = leftLens.clone();
-  rightLens.position.x = 0.08;
+  rightLens.position.x = 0.085;
   root.add(rightLens);
 
-  const webChest = new THREE.Mesh(new THREE.CircleGeometry(0.12, 12), web);
-  webChest.position.set(0, 1.15, 0.22);
+  // Web emblem (raised chest disc + spider-ish arms)
+  const webChest = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), web);
+  webChest.position.set(0, 1.18, 0.24);
   root.add(webChest);
+  for (let i = 0; i < 4; i++) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.16, 0.01), web);
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    arm.position.set(Math.cos(a) * 0.08, 1.18 + Math.sin(a) * 0.08, 0.245);
+    arm.rotation.z = a;
+    root.add(arm);
+  }
 
-  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.45, 4, 6), navy);
-  legL.position.set(-0.14, 0.4, 0);
+  const waist = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 6, 14), belt);
+  waist.rotation.x = Math.PI / 2;
+  waist.position.y = 0.78;
+  root.add(waist);
+
+  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.48, 4, 8), navy);
+  legL.position.set(-0.145, 0.4, 0);
   root.add(legL);
   const legR = legL.clone();
-  legR.position.x = 0.14;
+  legR.position.x = 0.145;
   root.add(legR);
 
-  const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.4, 4, 6), suit);
-  armL.position.set(-0.4, 1.15, 0);
-  armL.rotation.z = 0.25;
+  const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.42, 4, 8), suit);
+  armL.position.set(-0.42, 1.18, 0);
+  armL.rotation.z = 0.28;
   root.add(armL);
   const armR = armL.clone();
-  armR.position.x = 0.4;
-  armR.rotation.z = -0.25;
+  armR.position.x = 0.42;
+  armR.rotation.z = -0.28;
   root.add(armR);
+
+  // Web-shooter cuffs
+  const cuffMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.35,
+    metalness: 0.45,
+  });
+  const cuffL = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.022, 5, 10), cuffMat);
+  cuffL.position.set(-0.42, 0.95, 0.02);
+  cuffL.rotation.x = Math.PI / 2;
+  root.add(cuffL);
+  const cuffR = cuffL.clone();
+  cuffR.position.x = 0.42;
+  root.add(cuffR);
 
   root.traverse((obj) => {
     if (obj.isMesh) {

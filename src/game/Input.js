@@ -1,3 +1,5 @@
+import { createPointerFilter, isMacLike } from './pointerFilter.js';
+
 export class Input {
   constructor() {
     this.keys = new Set();
@@ -8,6 +10,16 @@ export class Input {
     this.gamepadIndex = null;
     this._bound = false;
 
+    // Click-to-web: set on short click, consumed by Game/Player
+    this.pointerClick = null;
+    this._pressOrigin = null;
+    this._dragPixels = 0;
+    this._clickDragThreshold = 8;
+
+    this._isMac = false;
+    this._pointerFilter = createPointerFilter({ isMac: false });
+    this._rawAccum = { dx: 0, dy: 0 };
+
     // Touch state (filled by TouchControls)
     this.touchAxis = { x: 0, z: 0 };
     this.touchLook = { dx: 0, dy: 0 };
@@ -16,6 +28,8 @@ export class Input {
     this.touchZip = false;
     this.touchLaunch = false;
     this.touchDive = false;
+    /** Held after click-to-web until click-release or landing. */
+    this.clickSwing = false;
     this._touchJust = new Set();
   }
 
@@ -23,6 +37,13 @@ export class Input {
     if (this._bound) return;
     this._bound = true;
     this.wantPointerLock = !!enablePointerLock;
+    this.canvas = canvas;
+
+    this._isMac = isMacLike(
+      typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      typeof navigator !== 'undefined' ? navigator.platform : '',
+    );
+    this._pointerFilter.setMac(this._isMac);
 
     window.addEventListener('keydown', (e) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
@@ -40,13 +61,33 @@ export class Input {
       this.keys.clear();
       this.justPressed.clear();
       this._touchJust.clear();
+      this._rawAccum.dx = 0;
+      this._rawAccum.dy = 0;
+      this._pointerFilter.reset();
+      this._pressOrigin = null;
+      this._dragPixels = 0;
     });
 
-    // Pointer events (mouse) — pointer lock is optional, never required
     const onPointerDown = (e) => {
       if (e.pointerType === 'touch') return;
       this.mouse.buttons |= 1 << (e.button || 0);
-      if (this.wantPointerLock && e.button === 0 && canvas.requestPointerLock) {
+      this.mouse.x = e.clientX;
+      this.mouse.y = e.clientY;
+
+      if (e.button === 0) {
+        this._pressOrigin = { x: e.clientX, y: e.clientY };
+        this._dragPixels = 0;
+      }
+
+      // Pointer lock is optional. On Mac trackpads, prefer unlocked click-to-web + drag-look.
+      // Non-Mac: Alt/double-click can still opt into lock without stealing every web click.
+      if (
+        this.wantPointerLock &&
+        e.button === 0 &&
+        canvas.requestPointerLock &&
+        !this._isMac &&
+        (e.altKey || e.detail >= 2)
+      ) {
         try {
           canvas.requestPointerLock();
         } catch {
@@ -58,34 +99,76 @@ export class Input {
     const onPointerUp = (e) => {
       if (e.pointerType === 'touch') return;
       this.mouse.buttons &= ~(1 << (e.button || 0));
+
+      if (e.button === 0 && this._pressOrigin) {
+        const isClick = this._dragPixels < this._clickDragThreshold;
+        if (isClick) {
+          this.pointerClick = {
+            x: e.clientX,
+            y: e.clientY,
+            pointerLocked: document.pointerLockElement === canvas,
+          };
+        }
+        this._pressOrigin = null;
+        this._dragPixels = 0;
+      }
     };
 
     const onPointerMove = (e) => {
       if (e.pointerType === 'touch') return;
-      if (document.pointerLockElement === canvas) {
-        this.pointerLocked = true;
-        this.mouse.dx += e.movementX || 0;
-        this.mouse.dy += e.movementY || 0;
-      } else {
-        this.pointerLocked = false;
-        // Optional free-look with primary button held (trackpad/mouse without lock)
-        if (this.mouse.buttons & 1) {
-          this.mouse.dx += e.movementX || 0;
-          this.mouse.dy += e.movementY || 0;
-        }
+
+      const locked = document.pointerLockElement === canvas;
+      this.pointerLocked = locked;
+
+      const mx = e.movementX || 0;
+      const my = e.movementY || 0;
+
+      if (this._pressOrigin && (this.mouse.buttons & 1)) {
+        this._dragPixels = Math.max(
+          this._dragPixels,
+          Math.hypot(e.clientX - this._pressOrigin.x, e.clientY - this._pressOrigin.y),
+        );
       }
+
+      if (locked) {
+        this._rawAccum.dx += mx;
+        this._rawAccum.dy += my;
+      } else if (this.mouse.buttons & 1) {
+        // Free-look drag without pointer lock (MacBook trackpad primary path)
+        this._rawAccum.dx += mx;
+        this._rawAccum.dy += my;
+      }
+
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
     };
+
+    // Prevent browser gesture zoom / back-swipe while dragging on trackpad over canvas
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey) e.preventDefault();
+      },
+      { passive: false },
+    );
 
     canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointermove', onPointerMove);
 
+    document.addEventListener('pointerlockchange', () => {
+      this.pointerLocked = document.pointerLockElement === canvas;
+      if (!this.pointerLocked) this._pointerFilter.reset();
+    });
+
     // Mouse fallbacks if PointerEvent missing
     if (!window.PointerEvent) {
-      canvas.addEventListener('mousedown', (e) => onPointerDown({ ...e, pointerType: 'mouse', button: e.button }));
-      window.addEventListener('mouseup', (e) => onPointerUp({ ...e, pointerType: 'mouse', button: e.button }));
+      canvas.addEventListener('mousedown', (e) =>
+        onPointerDown({ ...e, pointerType: 'mouse', button: e.button }),
+      );
+      window.addEventListener('mouseup', (e) =>
+        onPointerUp({ ...e, pointerType: 'mouse', button: e.button }),
+      );
       window.addEventListener('mousemove', (e) =>
         onPointerMove({
           ...e,
@@ -110,6 +193,9 @@ export class Input {
     this.mouse.dy = 0;
     this.touchLook.dx = 0;
     this.touchLook.dy = 0;
+    this.pointerClick = null;
+    this._rawAccum.dx = 0;
+    this._rawAccum.dy = 0;
   }
 
   down(code) {
@@ -118,6 +204,12 @@ export class Input {
 
   pressed(code) {
     return this.justPressed.has(code);
+  }
+
+  consumeClick() {
+    const c = this.pointerClick;
+    this.pointerClick = null;
+    return c;
   }
 
   axis() {
@@ -154,8 +246,18 @@ export class Input {
     if (this.down('ArrowUp')) pitch -= 1;
     if (this.down('ArrowDown')) pitch += 1;
 
-    yaw += this.mouse.dx * 0.0022;
-    pitch += this.mouse.dy * 0.0022;
+    // Filter accumulated raw pointer motion once per frame (zeros clear prior look)
+    const filtered = this._pointerFilter.process(this._rawAccum.dx, this._rawAccum.dy, {
+      pointerLocked: this.pointerLocked,
+    });
+    this.mouse.dx = filtered.dx;
+    this.mouse.dy = filtered.dy;
+    this._rawAccum.dx = 0;
+    this._rawAccum.dy = 0;
+
+    const lookScale = this._isMac ? 0.00185 : 0.0022;
+    yaw += this.mouse.dx * lookScale;
+    pitch += this.mouse.dy * lookScale;
     yaw += this.touchLook.dx * 0.0045;
     pitch += this.touchLook.dy * 0.0045;
 
@@ -170,7 +272,13 @@ export class Input {
 
   jumpHeld() {
     const pad = this._pad();
-    return this.down('Space') || this.touchSwing || this.touchJump || !!(pad && pad.buttons[0]?.pressed);
+    return (
+      this.down('Space') ||
+      this.touchSwing ||
+      this.touchJump ||
+      this.clickSwing ||
+      !!(pad && pad.buttons[0]?.pressed)
+    );
   }
 
   jumpPressed() {
