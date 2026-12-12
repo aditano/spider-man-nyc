@@ -8,6 +8,7 @@ import { Collectibles } from './Collectibles.js';
 import { TouchControls } from './TouchControls.js';
 import { isTouchPrimary, supportsElementFullscreen, requestFullscreen, exitFullscreen, isFullscreen } from './device.js';
 import { clamp } from './math.js';
+import { WEB_MAX } from './Player.js';
 
 const QUALITY = {
   low: { pixelRatio: 1.25, shadows: false, far: 240, antialias: false },
@@ -212,7 +213,7 @@ export class Game {
       this.touchControls.mount();
       this.toast('Hold SWING to web!');
     } else {
-      this.toast('Hold Space to swing!');
+      this.toast('Hold Space or click a building to swing!');
     }
   }
 
@@ -236,6 +237,59 @@ export class Game {
     if (!hint) return;
     const portrait = window.innerHeight > window.innerWidth;
     hint.classList.toggle('show', this.isTouch && portrait);
+  }
+
+  /**
+   * Click / tap-click on a building shoots a web to that exact hit point.
+   * Works with pointer lock off (NDC from client coords) or on (screen center).
+   */
+  _handleClickWeb() {
+    if (this.isTouch) return;
+    const click = this.input.consumeClick();
+    if (!click) return;
+
+    // Second click releases an active click-swing
+    if (this.player.web.active && this.input.clickSwing) {
+      this.input.clickSwing = false;
+      this.player._detachWeb(true);
+      return;
+    }
+
+    const origin = this.camera.position.clone();
+    const dir = new THREE.Vector3();
+    if (click.pointerLocked) {
+      this.camera.getWorldDirection(dir);
+    } else {
+      const rect = this.canvas.getBoundingClientRect();
+      const ndcX = ((click.x - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
+      const ndcY = -(((click.y - rect.top) / Math.max(rect.height, 1)) * 2 - 1);
+      dir.set(ndcX, ndcY, 0.5).unproject(this.camera).sub(origin).normalize();
+    }
+
+    const hit = this.city.raycastBuildings(origin, dir, WEB_MAX);
+    if (!hit) {
+      this.toast('No building in range');
+      this.els.reticle?.classList.add('no-anchor');
+      setTimeout(() => this.els.reticle?.classList.remove('no-anchor'), 180);
+      return;
+    }
+
+    // Prefer attaching while airborne; from ground, hop into the swing
+    if (this.player.grounded) {
+      this.player.velocity.y = Math.max(this.player.velocity.y, 10);
+      this.player.grounded = false;
+      this.player.state = 'air';
+    }
+
+    const ok = this.player.attachWebAtPoint(hit, { maxRange: WEB_MAX });
+    if (ok) {
+      this.input.clickSwing = true;
+      this._haptic(16);
+      this.els.reticle?.classList.add('flash', 'attached');
+      setTimeout(() => this.els.reticle?.classList.remove('flash'), 160);
+    } else {
+      this.toast('Out of web range');
+    }
   }
 
   _onResize() {
@@ -285,6 +339,7 @@ export class Game {
       this.timeOfDay = (this.timeOfDay + this.daySpeed * dt) % 1;
       const look = this.input.lookDelta();
       const cam = this.cameraRig.update(dt, look, true);
+      this._handleClickWeb();
       this.player._aimOpts.generous = this.isTouch;
       this.player.update(dt, this.input, cam.yaw, this.cameraRig.pitch, this.player._aimOpts);
       this.city.update(this.player.position, dt, this.timeOfDay);
@@ -394,6 +449,24 @@ export class Game {
         }
         return ok;
       },
+      clickWebAt: (clientX, clientY) => {
+        this.input.pointerClick = {
+          x: clientX,
+          y: clientY,
+          pointerLocked: false,
+        };
+        this._handleClickWeb();
+        return {
+          swinging: this.player.web.active,
+          clickSwing: this.input.clickSwing,
+        };
+      },
+      getCamera: () => ({
+        yaw: this.cameraRig.yaw,
+        pitch: this.cameraRig.pitch,
+        lookYawOffset: this.cameraRig.lookYawOffset,
+        fov: this.cameraRig.fov,
+      }),
       holdSwing: (held = true) => {
         if (held) {
           this.input.keys.add('Space');

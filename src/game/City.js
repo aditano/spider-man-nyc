@@ -49,28 +49,54 @@ export class City {
   _makeSharedGeos() {
     this.boxGeo = new THREE.BoxGeometry(1, 1, 1);
     this.boxGeo.translate(0, 0.5, 0);
-    this.carGeo = new THREE.BoxGeometry(1.8, 1.1, 3.6);
+    this.carBodyGeo = new THREE.BoxGeometry(1.9, 0.7, 4.1);
+    this.carCabinGeo = new THREE.BoxGeometry(1.6, 0.55, 2.1);
+    this.carGeo = this.carBodyGeo; // dispose compatibility
+    this.lightGeo = new THREE.BoxGeometry(0.28, 0.14, 0.12);
     this.pedGeo = new THREE.CapsuleGeometry(0.25, 0.7, 3, 6);
     this.windowTexture = this._makeWindowTexture();
   }
 
   _makeWindowTexture() {
-    // Keep textures small for iOS memory pressure (32px is enough for tiling).
+    // Keep textures small for iOS memory pressure; add facade variation for polish.
     const size = this.quality === 'high' ? 64 : 32;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#9aa3b0';
+    // Stone / concrete base with subtle vertical banding
+    const base = ctx.createLinearGradient(0, 0, size, 0);
+    base.addColorStop(0, '#8f98a6');
+    base.addColorStop(0.5, '#a8b0bc');
+    base.addColorStop(1, '#929aa8');
+    ctx.fillStyle = base;
     ctx.fillRect(0, 0, size, size);
+
     const step = size === 64 ? 8 : 4;
     for (let y = 1; y < size; y += step) {
       for (let x = 1; x < size; x += step) {
-        const lit = (x * y) % 7 > 3;
-        ctx.fillStyle = lit ? '#dbe7f5' : '#2a3340';
-        ctx.fillRect(x, y, Math.max(2, step - 1), Math.max(2, step - 1));
+        const n = (x * 13 + y * 7) % 11;
+        const lit = n > 5;
+        const warm = n > 8;
+        if (lit) {
+          ctx.fillStyle = warm ? '#ffe6b0' : '#cfe3f8';
+        } else {
+          ctx.fillStyle = n < 2 ? '#1a222c' : '#2a3340';
+        }
+        const inset = Math.max(1, Math.floor(step * 0.15));
+        ctx.fillRect(x + inset, y + inset, Math.max(2, step - inset * 2), Math.max(2, step - inset * 2));
       }
     }
+    // Horizontal floor lines
+    ctx.strokeStyle = 'rgba(40,48,58,0.35)';
+    ctx.lineWidth = 1;
+    for (let y = step; y < size; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(size, y);
+      ctx.stroke();
+    }
+
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -82,9 +108,9 @@ export class City {
   }
 
   _makeSky() {
-    const hemi = new THREE.HemisphereLight(0x9ec9ff, 0x3a2f24, 0.85);
-    this.scene.add(hemi);
-    this.sun = new THREE.DirectionalLight(0xffe0b0, 1.35);
+    this.hemi = new THREE.HemisphereLight(0xa8d4ff, 0x3a2f24, 0.92);
+    this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xffe0b0, 1.45);
     this.sun.position.set(120, 220, 80);
     this.sun.castShadow = this.quality !== 'low';
     if (this.sun.castShadow) {
@@ -96,10 +122,17 @@ export class City {
       this.sun.shadow.camera.right = s;
       this.sun.shadow.camera.top = s;
       this.sun.shadow.camera.bottom = -s;
+      this.sun.shadow.bias = -0.00015;
     }
     this.scene.add(this.sun);
-    this.scene.fog = new THREE.FogExp2(0x87a7c4, 0.00115);
-    this.scene.background = new THREE.Color(0x7eb6d9);
+
+    // Soft fill so facades read at dusk without extra draw calls
+    this.fill = new THREE.DirectionalLight(0x89b4e8, 0.28);
+    this.fill.position.set(-80, 60, -40);
+    this.scene.add(this.fill);
+
+    this.scene.fog = new THREE.FogExp2(0x7aa3c4, 0.00105);
+    this.scene.background = new THREE.Color(0x6eafd4);
   }
 
   _makeGroundAndWater() {
@@ -187,8 +220,16 @@ export class City {
 
   _disposeChunk(chunk) {
     this.group.remove(chunk.root);
+    const shared = new Set([
+      this.boxGeo,
+      this.carGeo,
+      this.carBodyGeo,
+      this.carCabinGeo,
+      this.lightGeo,
+      this.pedGeo,
+    ]);
     chunk.root.traverse((obj) => {
-      if (obj.geometry && obj.geometry !== this.boxGeo && obj.geometry !== this.carGeo && obj.geometry !== this.pedGeo) {
+      if (obj.geometry && !shared.has(obj.geometry)) {
         obj.geometry.dispose?.();
       }
       if (obj.material) {
@@ -304,11 +345,11 @@ export class City {
     const mats = BUILDING_COLORS.map((c) => {
       const mat = new THREE.MeshStandardMaterial({
         color: c,
-        roughness: 0.72,
-        metalness: 0.08,
+        roughness: 0.68,
+        metalness: 0.12,
         map: this.windowTexture.clone(),
       });
-      mat.map.repeat.set(2, 6);
+      mat.map.repeat.set(2.4, 7);
       mat.map.needsUpdate = true;
       return mat;
     });
@@ -334,7 +375,7 @@ export class City {
       const x = ox + fx + (hash2(fx, cz) - 0.5) * 4;
       const z = oz + fz + (hash2(fz, cx) - 0.5) * 4;
 
-      instances.push({ x, z, w, d, height, mat: mats[i % mats.length] });
+      instances.push({ x, z, w, d, height, mat: mats[i % mats.length], seed: hSeed });
 
       this.colliders.push({
         minX: x - w / 2,
@@ -358,10 +399,22 @@ export class City {
     }
 
     const dummy = new THREE.Object3D();
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: 0x3d4550,
+      roughness: 0.9,
+      metalness: 0.15,
+    });
+    const acMat = new THREE.MeshStandardMaterial({
+      color: 0x6b7280,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+
     for (const [mat, list] of byMat) {
       const mesh = new THREE.InstancedMesh(this.boxGeo, mat, list.length);
       mesh.castShadow = this.quality !== 'low';
       mesh.receiveShadow = true;
+      mesh.userData.isBuilding = true;
       list.forEach((b, i) => {
         dummy.position.set(b.x, 0, b.z);
         dummy.scale.set(b.w, b.height, b.d);
@@ -371,12 +424,36 @@ export class City {
       mesh.instanceMatrix.needsUpdate = true;
       root.add(mesh);
 
-      // Simple window emissive strip for night feel
+      // Rooftop ledge + AC units (cheap boxes, medium/high only)
+      if (this.quality !== 'low') {
+        const roofs = new THREE.InstancedMesh(this.boxGeo, roofMat, list.length);
+        list.forEach((b, i) => {
+          dummy.position.set(b.x, b.height, b.z);
+          dummy.scale.set(b.w * 1.04, 0.55, b.d * 1.04);
+          dummy.updateMatrix();
+          roofs.setMatrixAt(i, dummy.matrix);
+        });
+        roofs.instanceMatrix.needsUpdate = true;
+        root.add(roofs);
+
+        const ac = new THREE.InstancedMesh(this.boxGeo, acMat, list.length);
+        list.forEach((b, i) => {
+          const ox2 = (b.seed - 0.5) * b.w * 0.35;
+          dummy.position.set(b.x + ox2, b.height + 1.1, b.z);
+          dummy.scale.set(1.6 + b.seed, 1.2, 1.4);
+          dummy.updateMatrix();
+          ac.setMatrixAt(i, dummy.matrix);
+        });
+        ac.instanceMatrix.needsUpdate = true;
+        root.add(ac);
+      }
+
+      // Window emissive volume for night feel
       if (this.quality === 'high') {
         const winMat = new THREE.MeshStandardMaterial({
           color: 0x223344,
           emissive: 0xffc14d,
-          emissiveIntensity: 0.15,
+          emissiveIntensity: 0.22,
           roughness: 0.4,
         });
         const windows = new THREE.InstancedMesh(this.boxGeo, winMat, list.length);
@@ -413,13 +490,59 @@ export class City {
 
   _spawnTraffic(root, ox, oz, key, { cars = 1, peds = 0 } = {}) {
     if (cars > 0) {
+      const hue = hash2(ox, oz);
       const carMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color().setHSL(hash2(ox, oz), 0.55, 0.45),
-        roughness: 0.4,
-        metalness: 0.3,
+        color: new THREE.Color().setHSL(hue, 0.58, 0.42),
+        roughness: 0.32,
+        metalness: 0.45,
       });
-      const car = new THREE.Mesh(this.carGeo, carMat);
-      car.position.set(ox + CITY.avenueWidth * 0.2, 0.6, oz - CITY.blockSize * 0.4);
+      const cabinMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.25,
+        metalness: 0.55,
+        transparent: true,
+        opacity: 0.92,
+      });
+      const headMat = new THREE.MeshStandardMaterial({
+        color: 0xfff7d6,
+        emissive: 0xffe08a,
+        emissiveIntensity: 0.65,
+        roughness: 0.4,
+      });
+      const tailMat = new THREE.MeshStandardMaterial({
+        color: 0x7f1d1d,
+        emissive: 0xef4444,
+        emissiveIntensity: 0.55,
+        roughness: 0.45,
+      });
+
+      const car = new THREE.Group();
+      const body = new THREE.Mesh(this.carBodyGeo, carMat);
+      body.position.y = 0.45;
+      car.add(body);
+      const cabin = new THREE.Mesh(this.carCabinGeo, cabinMat);
+      cabin.position.set(0, 0.95, -0.15);
+      car.add(cabin);
+      const hl = new THREE.Mesh(this.lightGeo, headMat);
+      hl.position.set(-0.55, 0.4, 2.05);
+      car.add(hl);
+      const hr = hl.clone();
+      hr.position.x = 0.55;
+      car.add(hr);
+      const tl = new THREE.Mesh(this.lightGeo, tailMat);
+      tl.position.set(-0.55, 0.4, -2.05);
+      car.add(tl);
+      const tr = tl.clone();
+      tr.position.x = 0.55;
+      car.add(tr);
+
+      car.position.set(ox + CITY.avenueWidth * 0.2, 0, oz - CITY.blockSize * 0.4);
+      car.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = this.quality !== 'low';
+          o.receiveShadow = true;
+        }
+      });
       root.add(car);
       this.vehicles.push({
         mesh: car,
@@ -464,9 +587,12 @@ export class City {
     const sunAngle = t * Math.PI * 2;
     this.sun.position.set(Math.cos(sunAngle) * 200, Math.sin(sunAngle) * 220 + 40, Math.sin(sunAngle * 0.5) * 120);
     const day = Math.max(0, Math.sin(sunAngle));
-    this.sun.intensity = 0.35 + day * 1.2;
-    this.sun.color.setHSL(0.1, 0.35, 0.55 + day * 0.35);
-    const fogCol = new THREE.Color().setHSL(0.58, 0.35, 0.25 + day * 0.4);
+    this.sun.intensity = 0.32 + day * 1.35;
+    this.sun.color.setHSL(0.09, 0.4, 0.52 + day * 0.38);
+    if (this.hemi) this.hemi.intensity = 0.45 + day * 0.55;
+    if (this.fill) this.fill.intensity = 0.12 + (1 - day) * 0.22;
+    // Cooler blue haze by day, warmer dusk/night fog
+    const fogCol = new THREE.Color().setHSL(0.58 - (1 - day) * 0.08, 0.32 + (1 - day) * 0.1, 0.22 + day * 0.42);
     this.scene.fog.color.copy(fogCol);
     this.scene.background.copy(fogCol);
   }

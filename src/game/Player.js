@@ -8,7 +8,7 @@ const AIR_ACCEL = 28;
 const MAX_GROUND = 14;
 const MAX_SPRINT = 22;
 const JUMP_V = 12;
-const WEB_MAX = 90;
+export const WEB_MAX = 90;
 const ZIP_SPEED = 55;
 
 export class Player {
@@ -42,6 +42,7 @@ export class Player {
     this.justAttached = false;
     this._aimOpts = { cameraYaw: 0, cameraPitch: 0.28, generous: false };
     this._camForward = new THREE.Vector3();
+    this._clickMarkerT = 0;
 
     this.style = 0;
     this.combo = 0;
@@ -59,7 +60,12 @@ export class Player {
       new THREE.Vector3(),
       new THREE.Vector3(0, 10, 0),
     ]);
-    const mat = new THREE.LineBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.9 });
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xe8f1ff,
+      transparent: true,
+      opacity: 0.95,
+      depthTest: true,
+    });
     this.web.line = new THREE.Line(geo, mat);
     this.web.line.visible = false;
     scene.add(this.web.line);
@@ -158,6 +164,7 @@ export class Player {
       if (this.state === 'air' || this.state === 'diving' || this.state === 'swinging') {
         this.state = 'ground';
         this._detachWeb(false);
+        input.clickSwing = false;
       }
     } else if (!this.grounded && (this.state === 'ground')) {
       this.state = 'air';
@@ -207,7 +214,7 @@ export class Player {
 
     animateHero(this.mesh, this.state, this.speed, performance.now() * 0.001);
     this._updateWebVisual();
-    this._updateAimMarker(input);
+    this._updateAimMarker(input, dt);
 
     if (!this.grounded) this.airTime += dt;
     else this.airTime = 0;
@@ -279,7 +286,7 @@ export class Player {
     const wasActive = this.web.active;
     this.web.active = true;
     this.web.pivot = anchor.pivot.clone();
-    this.web.visual = anchor.visualPivot.clone();
+    this.web.visual = (anchor.visualPivot || anchor.pivot).clone();
     this.web.length = this.position.distanceTo(this.web.pivot);
     this.web.length = clamp(this.web.length, 8, WEB_MAX);
     this.web.softT = 0;
@@ -292,8 +299,58 @@ export class Player {
     }
   }
 
-  _updateAimMarker(input) {
+  /**
+   * Attach a web to an exact building hit from click raycast.
+   * @returns {boolean}
+   */
+  attachWebAtPoint(hit, { maxRange = WEB_MAX } = {}) {
+    if (!hit?.point) return false;
+    const dist = this.position.distanceTo(hit.point);
+    if (dist < 4 || dist > maxRange) return false;
+
+    const point = hit.point.clone();
+    // Physics pivot slightly inward from facade so the tether clears the wall
+    const normal = hit.normal?.clone?.() || new THREE.Vector3(0, 0, 1);
+    const pivot = point.clone().addScaledVector(normal, 0.35);
+    pivot.y = Math.max(pivot.y, this.position.y + 4);
+
+    this.grounded = false;
+    if (this.velocity.y < 2) this.velocity.y = Math.max(this.velocity.y, 2);
+    this._attachWeb({
+      point,
+      pivot,
+      visualPivot: point,
+      distance: dist,
+      box: hit.box,
+      normal,
+    });
+    this._flashClickMarker(point);
+    return true;
+  }
+
+  _flashClickMarker(point) {
     if (!this.aimMarker) return;
+    this.aimMarker.visible = true;
+    this.aimMarker.position.copy(point);
+    this.aimMarker.material.color.setHex(0x7dd3fc);
+    this.aimMarker.scale.setScalar(1.35);
+    this._clickMarkerT = 0.45;
+  }
+
+  _updateAimMarker(input, dt = 1 / 60) {
+    if (!this.aimMarker) return;
+
+    if (this._clickMarkerT > 0) {
+      this._clickMarkerT = Math.max(0, this._clickMarkerT - dt);
+      this.aimMarker.visible = true;
+      const pulse = 1.1 + Math.sin(performance.now() * 0.02) * 0.2;
+      this.aimMarker.scale.setScalar(pulse);
+      if (this._clickMarkerT <= 0) {
+        this.aimMarker.material.color.setHex(0x4ade80);
+      }
+      return;
+    }
+
     const show =
       !!this.aimAnchor &&
       !this.web.active &&
